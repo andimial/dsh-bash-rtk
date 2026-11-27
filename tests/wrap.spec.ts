@@ -122,6 +122,15 @@ describe('wrapWithRtk', () => {
       expect(wrapWithRtk('git log | node script.js', true)).toBe('git log | node script.js')
     })
 
+    it('refuses a byte-level consumer hidden behind a wrapper, a path or a quote', () => {
+      expect(wrapWithRtk('git diff | sudo tee /etc/x', true)).toBe('git diff | sudo tee /etc/x')
+      expect(wrapWithRtk('git log | /usr/bin/xargs rm', true)).toBe('git log | /usr/bin/xargs rm')
+      expect(wrapWithRtk('git log | "tee" out.txt', true)).toBe('git log | "tee" out.txt')
+      expect(wrapWithRtk('git log | FOO=1 xargs rm', true)).toBe('git log | FOO=1 xargs rm')
+      expect(wrapWithRtk('git diff | git -C . apply', true)).toBe('git diff | git -C . apply')
+      expect(wrapWithRtk('git log | env -i patch -p1', true)).toBe('git log | env -i patch -p1')
+    })
+
     it('refuses a pwsh pipeline feeding a byte-level consumer', () => {
       expect(wrapWithRtk('git status | Select-String x | Set-Content out.txt', true, 'pwsh')).toBe(
         'git status | Select-String x | Set-Content out.txt',

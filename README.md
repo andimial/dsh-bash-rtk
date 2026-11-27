@@ -71,7 +71,7 @@ model → dsh bash tool → RtkBashExecutor.resolve()
 
 Three independent guards decide (see [`src/wrap.ts`](src/wrap.ts)):
 
-1. **Complexity** — any shell metacharacter other than a lone `|` (`& ; < > \` $`, plus `||` in both dialects) disqualifies the command. Wrapping those would silently alter what runs, so they pass through untouched. A pipeline is exempt: the rewrite only prefixes its leading segment, so the operator and everything after it reach the shell unchanged.
+1. **Complexity** — any shell metacharacter other than a lone `|` (``& ; < > ` $``, plus `||` in both dialects) disqualifies the command. Wrapping those would silently alter what runs, so they pass through untouched. A pipeline is exempt: the rewrite only prefixes its leading segment, so the operator and everything after it reach the shell unchanged. A pipeline that feeds a byte-level consumer (`xargs`, `tee`, `patch`, an interpreter) is not exempt — see below.
 2. **Whitelist** — only known dev tools that `rtk` actually implements are eligible (map in `wrap.ts`).
 3. **Availability** — the transform is the **identity** whenever the `rtk` binary is absent on `PATH`; the deployment then behaves exactly like the stock local executor. This gate is a property of the *process*, not of a run: every run is routed, confined Windows runs included — see [Confined Windows runs](#confined-windows-runs) for the one environment where routing fails.
 

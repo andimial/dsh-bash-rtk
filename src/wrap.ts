@@ -89,19 +89,49 @@ const DESTRUCTIVE_GIT_SUBCOMMAND: ReadonlySet<string> = new Set([
 ])
 
 /**
+ * Reduce a shell word to the executable name it names: strip surrounding
+ * quotes, take the basename so `/usr/bin/xargs` and `xargs` compare equal, drop
+ * a Windows `.exe` suffix, and lower-case it.
+ * @param word - one whitespace-delimited token of a pipeline segment.
+ * @returns the comparable name, possibly empty for a token that was only quotes.
+ */
+function comparableName(word: string): string {
+  const unquoted = word.replace(/^['"]+|['"]+$/g, '')
+  const base = unquoted.split(/[/\\]/).pop() ?? ''
+  return base.toLowerCase().replace(/\.exe$/, '')
+}
+
+/**
+ * Does any word in this segment name a byte-level consumer? Matching every word
+ * rather than only the first is deliberate: a wrapper (`sudo`, `env`, `command`,
+ * `nohup`, `time`), a `VAR=value` assignment, a `git` global option (`-C`) or an
+ * absolute path all sit in front of the name that matters, and over-matching
+ * only costs a missed optimization while under-matching hands lossy bytes to
+ * something that acts on them.
+ * @param segment - one pipeline segment after the operator.
+ * @returns true when the segment must not receive rtk's output.
+ */
+function hasConsumerToken(segment: string): boolean {
+  for (const word of segment.trim().split(/\s+/)) {
+    const name = comparableName(word)
+    if (name === '') continue
+    if (DESTRUCTIVE_SEGMENT.has(name)) return true
+    if (DESTRUCTIVE_GIT_SUBCOMMAND.has(name)) return true
+  }
+  return false
+}
+
+/**
  * Does this pipeline feed a later segment into a consumer that acts on the
- * bytes? Reads the first token of every segment after the operator; the leading
- * segment is the one being wrapped and is judged by the whitelist instead.
+ * bytes? The leading segment is the one being wrapped and is judged by the
+ * whitelist instead, so only the segments after the operator are inspected.
  * @param command - the raw shell source, already known to contain no `||`.
  * @returns true when the command must pass through unchanged.
  */
 function pipesIntoConsumer(command: string): boolean {
   for (const segment of command.split('|').slice(1)) {
-    const tokens = segment.trim().split(/\s+/)
-    const head = tokens[0]?.toLowerCase()
-    if (head === undefined || head === '') return true
-    if (DESTRUCTIVE_SEGMENT.has(head)) return true
-    if (head === 'git' && DESTRUCTIVE_GIT_SUBCOMMAND.has((tokens[1] ?? '').toLowerCase())) return true
+    if (segment.trim() === '') return true
+    if (hasConsumerToken(segment)) return true
   }
   return false
 }
