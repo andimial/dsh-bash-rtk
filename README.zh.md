@@ -34,7 +34,7 @@
 
 ## 快速示例
 
-插件在 `resolve()` 边界重写命令 —— 在实际执行之前：
+插件在 `resolve()` 边界重写命令 —— 在实际执行之前。Windows 上它还会改写已注册的 `win_bash` 工具定义（该工具自起持久 shell，永远到达不了这个边界）；判定同样走那三道关卡：
 
 | 输入 (`command`) | 解析后的输出 | 原因 |
 |---|---|---|
@@ -68,6 +68,8 @@ model → dsh bash 工具 → RtkBashExecutor.resolve()
       rtk <子命令> …                  命令原样执行
    （rtk 压缩输出）              （逐字节透传）
 ```
+
+Windows 上的 `win_bash` 是第二条缝。它通过 `ctx.subprocess` 自起持久 bash，从不调用 `resolve()`。本插件取它注册的工具定义（`ctx.tools.get('win_bash')`），把 `execute` 换成一层包装：先用同一条 `wrapWithRtk()` 策略改写 `args.command`，再原样调用原体。改写发生在 `win_bash` 自己拼 `cd … &&` 之前，因此三道关卡判定的是你写的命令。卸载插件时原 `execute` 会被还原。
 
 三道独立关卡决定路由（见 [`src/wrap.ts`](src/wrap.ts)）：
 
@@ -234,6 +236,8 @@ pwsh 集是刻意取的超集：这些字符在 pwsh 里有解析含义，含其
 符合 rtk 包装条件的命令集合由 **rtk 本身**定义 —— 权威且持续维护的列表见 [rtk 命令参考](https://github.com/rtk-ai/rtk#supported-ecosystems) / [`README.md`](https://github.com/rtk-ai/rtk/blob/develop/README.md#test-runners)。本插件镜像该列表；当 rtk 新增子命令时，升级 rtk（而非本插件）即可生效。
 
 复杂命令 —— `&&`/`;`、重定向、`$( )`、环境变量赋值 —— 无论白名单如何，始终以原生方式运行。管道（`|`）不属于这一类：仅其首个片段有资格，管道符之后的一切照原样运行。
+
+同一集合也管 Windows 上的 `win_bash`：某条命令在它那里被路由，当且仅当该命令单独走 `resolve()` 时会被路由。`win_bash` 自己的 `workdir` 处理不会被二次判定 —— 它拼出的 `cd … && <命令>` 不再回关卡。
 
 ## 从 0.1.x 升级
 

@@ -46,6 +46,16 @@ _Avoid_: 双壳、共存
 **ENCODING_PREAMBLE**:
 pwsh 执行器在 argv 层拼接的 UTF-8 输出前置语句。不在 resolve() 边界出现，故 rtk 包装不受它影响。
 
+### win_bash 链路
+
+**工具定义缝（Tool-definition Seam）**:
+win_bash 在自己的持久 bash 进程里跑命令，不经过 resolve()。它已注册的工具定义是唯一可改的落点：装配时把 `execute` 换成先改写 `args.command`、再调原体的包装。注册表返回的就是同一个对象引用，见 [ADR 0006](docs/adr/0006-win-bash-tool-seam.md)。
+_Avoid_: 猴补丁、临时方案
+
+**工具层改写（Tool-level Wrap）**:
+改写发生在 win_bash 自己拼 `cd … &&` 之前，所以三道关卡判定的是模型写的源码。策略与执行器改写共用同一条 `wrapWithRtk()`。
+_Avoid_: 第二份关卡、独立策略
+
 ### 装配
 
 **智能装配器（Auto Assembler）**:

@@ -1,4 +1,5 @@
 import { ShellDimension, wrapWithRtk } from "./wrap.js";
+import installWinBashRtk, { ToolDefinitionLike, ToolRegistryLike, WIN_BASH_TOOL, WinBashOptions, patchWinBashTool, unpatchWinBashTool } from "./win-bash.js";
 import { Config, LocalBashExecutor } from "@deepseek-ai/dsh-bash-local";
 import { Config as Config$1, SandboxBashExecutor } from "@deepseek-ai/dsh-bash-sandbox";
 import { Context } from "@deepseek-ai/cordis";
@@ -35,4 +36,4 @@ declare class RtkSandboxBashExecutor extends SandboxBashExecutor {
   resolve(request: ShellExecRequest): ShellExecSpec;
 }
 //#endregion
-export { RtkBashExecutor, RtkSandboxBashExecutor, RtkSandboxBashExecutor as default, type ShellDimension, wrapWithRtk };
+export { RtkBashExecutor, RtkSandboxBashExecutor, RtkSandboxBashExecutor as default, type ShellDimension, type ToolDefinitionLike, type ToolRegistryLike, WIN_BASH_TOOL, type WinBashOptions, installWinBashRtk, patchWinBashTool, unpatchWinBashTool, wrapWithRtk };

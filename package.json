@@ -22,6 +22,10 @@
       "types": "./lib/auto.d.ts",
       "default": "./lib/auto.js"
     },
+    "./win-bash": {
+      "types": "./lib/win-bash.d.ts",
+      "default": "./lib/win-bash.js"
+    },
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./package.json": "./package.json"
   },

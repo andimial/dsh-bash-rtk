@@ -34,7 +34,7 @@
 
 ## Quick Example
 
-The plugin rewrites commands at the `resolve()` boundary — before anything runs:
+The plugin rewrites commands at the `resolve()` boundary — before anything runs. On Windows it also patches the registered `win_bash` tool definition, whose own persistent shell never reaches that boundary; the same three guards decide there:
 
 | Input (`command`) | Resolved output | Reason |
 |---|---|---|
@@ -68,6 +68,8 @@ model → dsh bash tool → RtkBashExecutor.resolve()
       rtk <subcommand> …              command runs unchanged
    (rtk compresses output)            (byte-for-byte passthrough)
 ```
+
+The Windows `win_bash` tool is the second seam. It starts its own persistent bash through `ctx.subprocess` and never calls `resolve()`. The plugin takes the definition the tool registered (`ctx.tools.get('win_bash')`) and swaps its `execute` for a wrapper that rewrites `args.command` with the same `wrapWithRtk()` policy, then calls the original body unchanged. The rewrite lands before `win_bash` prefixes its own `cd … &&`, so the guards judge the command as written. Unloading the plugin puts the original `execute` back.
 
 Three independent guards decide (see [`src/wrap.ts`](src/wrap.ts)):
 
@@ -258,6 +260,8 @@ All other options — `cwd`, `timeoutMs`, `graceMs`, etc. — are inherited unch
 The set of commands eligible for rtk-wrapping is defined by **rtk itself** — see the [rtk command reference](https://github.com/rtk-ai/rtk#supported-ecosystems) / [`README.md`](https://github.com/rtk-ai/rtk/blob/develop/README.md#test-runners) for the authoritative, maintained list. This plugin mirrors that list; when rtk adds a new subcommand, upgrade rtk (not this plugin) to pick it up.
 
 Complex commands — `&&`/`;`, redirects, `$( )`, env assignments — always run natively regardless of the whitelist. A pipeline (`|`) is not complex in that sense: only its leading segment is eligible, and everything after the operator runs as written.
+
+The same set governs the Windows `win_bash` tool: a command is routed there when that command alone would be routed through `resolve()`. `win_bash`'s own `workdir` handling is not re-judged — the `cd … && <command>` line it builds is never passed back through the guards.
 
 ## Upgrading from 0.1.x
 

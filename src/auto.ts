@@ -19,6 +19,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { resolvePwshPath } from '@deepseek-ai/dsh-pwsh-local'
 import { RtkSandboxBashExecutor } from './index.ts'
 import { RtkSandboxPwshExecutor } from './pwsh.ts'
+import { installWinBashRtk } from './win-bash.ts'
 import type { ShellDimension } from './wrap.ts'
 
 /** Configured shell preference: `auto` follows the pwsh probe, the others pin it. */
@@ -103,6 +104,12 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   } else {
     await ctx.plugin(RtkSandboxBashExecutor, executorConfig)
   }
+  // win_bash owns its own bash process and never reaches ctx.shell, so the
+  // executor above cannot route it. The tool definition is the remaining seam;
+  // a deployment without that tool (or without rtk) patches nothing.
+  ctx.effect(() => installWinBashRtk(ctx, {
+    ...executorConfig.rtkAvailable === undefined ? {} : { rtkAvailable: executorConfig.rtkAvailable },
+  }))
 }
 
 export default apply

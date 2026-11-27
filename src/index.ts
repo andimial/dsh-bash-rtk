@@ -22,6 +22,15 @@ import { wrapWithRtk } from './wrap.ts'
 import { probeRtk } from './rtk.ts'
 
 export { wrapWithRtk, type ShellDimension } from './wrap.ts'
+export {
+  installWinBashRtk,
+  patchWinBashTool,
+  unpatchWinBashTool,
+  WIN_BASH_TOOL,
+  type ToolDefinitionLike,
+  type ToolRegistryLike,
+  type WinBashOptions,
+} from './win-bash.ts'
 
 /** Extend the upstream config so cordis plugin() accepts rtkAvailable. */
 declare module '@deepseek-ai/dsh-bash-local' {
