@@ -19,5 +19,5 @@
 
 - Windows 默认 profile（`workspace-write`）下插件退化为透传：不省 token，但也不破坏命令；要省 token 就走一次性升级（`pwsh` 工具的 `sandbox_permissions` + 审批），实测该路径下 `rtk gain --history` 出现 `rtk git status` 记录。
 - POSIX 与 `danger-full-access` 行为不变；`./pwsh`、`./auto`、`./wrap` 的公开面不变。
-- 代价是"可用性"关卡变成两层（进程级探针 + 单次运行级判定），CONTEXT.md 与双语 README 已同步说明。
+- 代价是"可用性"关卡变成两层（进程级探针 + 单次运行级判定），GLOSSARY.md 与双语 README 已同步说明。
 - 上游若修好受限孙进程的管道 stdio（或 rtk 改为继承 stdio 生成子进程），删掉 `confinedWindowsRun()` 与相关用例即可恢复全平台包装。
