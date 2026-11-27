@@ -10,9 +10,6 @@ describe('wrapWithRtk', () => {
   })
 
   describe('complex shell commands pass through unchanged', () => {
-    it('pipes', () => {
-      expect(wrapWithRtk('git status | grep modified', true)).toBe('git status | grep modified')
-    })
     it('logical lists', () => {
       expect(wrapWithRtk('npm install && npm run build', true)).toBe('npm install && npm run build')
       expect(wrapWithRtk('cargo test || cargo check', true)).toBe('cargo test || cargo check')
@@ -57,7 +54,6 @@ describe('wrapWithRtk', () => {
     })
 
     it.each([
-      ['pipe', 'git status | grep modified'],
       ['logical list', 'npm install && npm run build'],
       ['redirection', 'git log > /tmp/log.txt'],
       ['variable', 'git commit -m "$MSG"'],
@@ -81,6 +77,56 @@ describe('wrapWithRtk', () => {
     it('gates on rtk availability in every dimension', () => {
       expect(wrapWithRtk('git status', false, 'bash')).toBe('git status')
       expect(wrapWithRtk('git status', false, 'pwsh')).toBe('git status')
+    })
+  })
+
+  describe('pipelines wrap only the leading segment', () => {
+    it('wraps the first segment and leaves the rest byte-identical', () => {
+      expect(wrapWithRtk('git status | grep modified', true)).toBe('rtk git status | grep modified')
+      expect(wrapWithRtk('git log -1 --stat | head -20', true)).toBe('rtk git log -1 --stat | head -20')
+      expect(wrapWithRtk('git log | grep fixup | head', true)).toBe('rtk git log | grep fixup | head')
+    })
+
+    it('will not wrap a pipeline whose leading segment is not whitelisted', () => {
+      expect(wrapWithRtk('echo hi | git log', true)).toBe('echo hi | git log')
+    })
+
+    it('refuses a logical OR, whose right side keys off the exit status', () => {
+      expect(wrapWithRtk('git log || echo failed', true)).toBe('git log || echo failed')
+    })
+
+    it('still refuses a pipeline carrying another metacharacter', () => {
+      expect(wrapWithRtk('git log | tee f > /tmp/log.txt', true)).toBe('git log | tee f > /tmp/log.txt')
+      expect(wrapWithRtk('git log | head; echo done', true)).toBe('git log | head; echo done')
+    })
+
+    it('wraps a pwsh pipeline', () => {
+      expect(wrapWithRtk('git status | Select-Object -First 5', true, 'pwsh')).toBe(
+        'rtk git status | Select-Object -First 5',
+      )
+    })
+
+    it('wraps a pipeline whose downstream segments only read', () => {
+      expect(wrapWithRtk('git log | grep fixup | wc -l', true)).toBe('rtk git log | grep fixup | wc -l')
+      expect(wrapWithRtk('git status | Select-String modified', true, 'pwsh')).toBe(
+        'rtk git status | Select-String modified',
+      )
+    })
+
+    it('refuses a pipeline feeding a byte-level consumer', () => {
+      expect(wrapWithRtk('git diff | git apply', true)).toBe('git diff | git apply')
+      expect(wrapWithRtk('git show HEAD | git am', true)).toBe('git show HEAD | git am')
+      expect(wrapWithRtk('find . | xargs rm', true)).toBe('find . | xargs rm')
+      expect(wrapWithRtk('git log | tee out.txt', true)).toBe('git log | tee out.txt')
+      expect(wrapWithRtk('git log | patch -p1', true)).toBe('git log | patch -p1')
+      expect(wrapWithRtk('git log | node script.js', true)).toBe('git log | node script.js')
+    })
+
+    it('refuses a pwsh pipeline feeding a byte-level consumer', () => {
+      expect(wrapWithRtk('git status | Select-String x | Set-Content out.txt', true, 'pwsh')).toBe(
+        'git status | Select-String x | Set-Content out.txt',
+      )
+      expect(wrapWithRtk('git log | Out-File out.txt', true, 'pwsh')).toBe('git log | Out-File out.txt')
     })
   })
 

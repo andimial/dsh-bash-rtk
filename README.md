@@ -40,7 +40,7 @@ The plugin rewrites commands at the `resolve()` boundary — before anything run
 |---|---|---|
 | `git status` | `rtk git status` | Simple + whitelisted |
 | `cargo build --release` | `rtk cargo build --release` | Simple + whitelisted |
-| `git status \| grep x` | `git status \| grep x` | Complex shell — **passthrough** |
+| `git status \| grep x` | `rtk git status \| grep x` | Pipeline — only the leading segment is wrapped |
 | `ls -la` | `ls -la` | Not whitelisted — **passthrough** |
 | `git status` (rtk absent) | `git status` | Binary missing — **identity fallback** |
 | `git status # note` | bash: `rtk git status # note`, pwsh: unchanged | `#` is a pwsh comment, plain text in bash (see below) |
@@ -54,7 +54,7 @@ Everything else — workdir, timeout, env, exit code, sandbox confinement — is
 
 ## Why
 
-LLM agents burn tokens on verbose tool output (`git log`, `cargo build`, `pytest` trails…). `rtk` already knows how to shrink those for 30–90%. This plugin bolts that filtering onto `dsh`'s bash executor so every eligible command is auto-routed through `rtk` — **with zero semantic change** to what actually runs.
+LLM agents burn tokens on verbose tool output (`git log`, `cargo build`, `pytest` trails…). `rtk` already knows how to shrink those for 30–90%. This plugin bolts that filtering onto `dsh`'s bash executor so every eligible command is auto-routed through `rtk` — argv, working directory, exit status and every surrounding shell construct stay as written; only the filtered command's own stdout text becomes rtk's compressed form.
 
 ## How it works
 
@@ -63,7 +63,7 @@ model → dsh bash tool → RtkBashExecutor.resolve()
                               │
               ┌───────────────┴────────────────┐
          eligible?                         not eligible
-     (simple + whitelisted)           (complex / unknown)
+   (whitelisted + not complex)        (complex / unknown)
               │                                │
       rtk <subcommand> …              command runs unchanged
    (rtk compresses output)            (byte-for-byte passthrough)
@@ -71,7 +71,7 @@ model → dsh bash tool → RtkBashExecutor.resolve()
 
 Three independent guards decide (see [`src/wrap.ts`](src/wrap.ts)):
 
-1. **Complexity** — any shell metacharacter (`| & ; < > \` $`) disqualifies the command. Wrapping those would silently alter what runs, so they pass through untouched.
+1. **Complexity** — any shell metacharacter other than a lone `|` (`& ; < > \` $`, plus `||` in both dialects) disqualifies the command. Wrapping those would silently alter what runs, so they pass through untouched. A pipeline is exempt: the rewrite only prefixes its leading segment, so the operator and everything after it reach the shell unchanged.
 2. **Whitelist** — only known dev tools that `rtk` actually implements are eligible (map in `wrap.ts`).
 3. **Availability** — the transform is the **identity** whenever the `rtk` binary is absent on `PATH`; the deployment then behaves exactly like the stock local executor. This gate is a property of the *process*, not of a run: every run is routed, confined Windows runs included — see [Confined Windows runs](#confined-windows-runs) for the one environment where routing fails.
 
@@ -93,6 +93,7 @@ On Windows that means:
 
 - `danger-full-access` runs — including one-shot escalations, which the harness approves per call — are how you get the token savings. Verified in a live `dsh web` host: under such a policy `git status` resolved to `rtk git status`, returned rtk's compact output, and showed up in `rtk gain --history`.
 - In the default `workspace-write` profile, expect the failure above on filtering subcommands instead of compression. The plugin does not suppress it: a loud error beats a silent, platform-dependent rewrite.
+- A pipeline makes that failure quieter: `rtk git log --oneline | head -20` reports the exit status of `head`, so the run ends 0 with empty stdout and the access-denied string is all that is left. Non-pipelined commands are unaffected (see [`docs/adr/0005`](docs/adr/0005-pipeline-exemption.md)).
 - POSIX hosts are unaffected: their sandbox backends impose no such limit on a confined grandchild, so routing works in every mode.
 
 ### Versioning note
@@ -193,15 +194,20 @@ The safety policy is one policy, two metacharacter sets:
 
 | Dialect | Disqualifying metacharacters | Why |
 |---|---|---|
-| bash | `\|` `&` `;` `<` `>` `` ` `` `$` | Pipelines, lists, redirections, command substitution, variables |
+| bash | `&` `;` `<` `>` `` ` `` `$` | Lists, redirections, command substitution, variables |
+| both | `\|\|` | Conditional list: the wrapped left side is a different process with a different exit status |
 | pwsh | the bash set plus `()` `@` `{}` `#` and line breaks | Expression parentheses, splatting/array `@`, scriptblocks, comments, multi-statement source |
+
+A lone `|` does not disqualify a command. The rewrite only prefixes the leading executable, so the pipeline operator and every segment after it reach the shell byte-identical: `git log -1 --stat \| head -20` becomes `rtk git log -1 --stat \| head -20`.
+
+Those downstream segments then read rtk's compressed stdout instead of the tool's raw stdout. That is the transform working as intended — a `\| grep modified` filters the compressed text, not git's text. Two kinds of pipeline are withheld anyway. One is a pipe into a **byte-level consumer**: `xargs`, `tee`, `patch`, an interpreter (`sh`, `pwsh`, `node`, `python`…), `Set-Content` / `Out-File`, and the `git` subcommands `apply` / `am` / `hash-object` / `checkout-index` all take an *operand* out of the stream rather than reading it, so rtk's lossy text would make them act on the wrong objects. The other is a redirect written in the command itself: `git log > out.txt` is never wrapped, because the redirect is visible at decision time and a file that silently holds filtered text is a worse outcome than a missed optimization. See [`docs/adr/0005`](docs/adr/0005-pipeline-exemption.md).
 
 The pwsh set is a superset chosen the conservative way: those characters have a parsing meaning in pwsh, so a command containing one is never wrapped — wrapping it would silently change what runs. That set is also the default of the `wrapWithRtk` library function; a caller executing through bash must say so explicitly to get the narrower set.
 
 | `command` | bash | pwsh |
 |---|---|---|
 | `git status` | `rtk git status` | `rtk git status` |
-| `git status \| grep x` | passthrough | passthrough |
+| `git status \| grep x` | `rtk git status \| grep x` | `rtk git status \| grep x` |
 | `git status # note` | `rtk git status # note` | passthrough |
 | `git log (dev)` | `rtk git log (dev)` | passthrough |
 
@@ -251,7 +257,7 @@ All other options — `cwd`, `timeoutMs`, `graceMs`, etc. — are inherited unch
 
 The set of commands eligible for rtk-wrapping is defined by **rtk itself** — see the [rtk command reference](https://github.com/rtk-ai/rtk#supported-ecosystems) / [`README.md`](https://github.com/rtk-ai/rtk/blob/develop/README.md#test-runners) for the authoritative, maintained list. This plugin mirrors that list; when rtk adds a new subcommand, upgrade rtk (not this plugin) to pick it up.
 
-Complex commands — pipelines, `&&`/`;`, redirects, `$( )`, env assignments — always run natively regardless of the whitelist.
+Complex commands — `&&`/`;`, redirects, `$( )`, env assignments — always run natively regardless of the whitelist. A pipeline (`|`) is not complex in that sense: only its leading segment is eligible, and everything after the operator runs as written.
 
 ## Upgrading from 0.1.x
 

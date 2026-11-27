@@ -104,7 +104,7 @@ describe('pwsh documentation', () => {
 
   it('names both metacharacter sets, bash first and the pwsh additions second', () => {
     for (const markdown of [en, zh]) {
-      expect(markdown).toContain('`\\|` `&` `;` `<` `>` `` ` `` `$`')
+      expect(markdown).toContain('`&` `;` `<` `>` `` ` `` `$`')
       expect(markdown).toContain('`()` `@` `{}` `#`')
     }
   })

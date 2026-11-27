@@ -53,8 +53,8 @@ describe('RtkSandboxPwshExecutor', () => {
 
   it('leaves complex commands unchanged before confinement', async () => {
     const { pwsh, calls } = await setup()
-    await run(pwsh, 'git status | Select-String x')
-    expect(calls[0]?.argv).toEqual([...PWSH_ARGV, `${ENCODING_PREAMBLE}git status | Select-String x`])
+    await run(pwsh, 'git status; echo done')
+    expect(calls[0]?.argv).toEqual([...PWSH_ARGV, `${ENCODING_PREAMBLE}git status; echo done`])
   })
 
   it('leaves non-whitelisted commands unchanged before confinement', async () => {

@@ -40,7 +40,7 @@
 |---|---|---|
 | `git status` | `rtk git status` | 简单命令 + 在白名单内 |
 | `cargo build --release` | `rtk cargo build --release` | 简单命令 + 在白名单内 |
-| `git status \| grep x` | `git status \| grep x` | 复杂 shell —— **直接透传** |
+| `git status \| grep x` | `rtk git status \| grep x` | 管道 —— 只包装首个片段 |
 | `ls -la` | `ls -la` | 不在白名单 —— **直接透传** |
 | `git status`（无 rtk） | `git status` | 二进制缺失 —— **恒等回退** |
 | `git status # note` | bash: `rtk git status # note`，pwsh: 原样 | `#` 在 pwsh 是注释、在 bash 只是普通字符（见下文） |
@@ -54,7 +54,7 @@
 
 ## 为什么需要它
 
-LLM agent 在冗长的工具输出上浪费大量 token（`git log`、`cargo build`、`pytest` 输出……）。`rtk` 已知道如何把这些输出压缩 30–90%。本插件把这套过滤接到 `dsh` 的 bash 执行器上，让每个符合条件的命令自动走 `rtk` —— **且对实际运行内容零语义改动**。
+LLM agent 在冗长的工具输出上浪费大量 token（`git log`、`cargo build`、`pytest` 输出……）。`rtk` 已知道如何把这些输出压缩 30–90%。本插件把这套过滤接到 `dsh` 的 bash 执行器上，让每个符合条件的命令自动走 `rtk` —— argv、工作目录、退出码与周围一切 shell 结构均照原样；变的只是被过滤命令自身的 stdout 文本，变成 rtk 的压缩形态。
 
 ## 工作原理
 
@@ -63,7 +63,7 @@ model → dsh bash 工具 → RtkBashExecutor.resolve()
                               │
               ┌───────────────┴────────────────┐
          符合条件？                        不符合条件
-   （简单命令 + 在白名单内）          （复杂 / 未知命令）
+   （白名单内 + 非复杂命令）          （复杂 / 未知命令）
               │                                │
       rtk <子命令> …                  命令原样执行
    （rtk 压缩输出）              （逐字节透传）
@@ -71,7 +71,7 @@ model → dsh bash 工具 → RtkBashExecutor.resolve()
 
 三道独立关卡决定路由（见 [`src/wrap.ts`](src/wrap.ts)）：
 
-1. **复杂度** — 任何 shell 元字符（`| & ; < > \` $`）都会取消资格。包装这些会改变实际运行内容，故直接透传。
+1. **复杂度** — 除单独 `|` 外的任何 shell 元字符（`& ; < > \` $`，两方言再加 `||`）都会取消资格。包装这些会改变实际运行内容，故直接透传。管道豁免：改写只给首个片段加前缀，管道符及其后一切原样交给 shell。
 2. **白名单** — 仅 `rtk` 实际实现的已知开发工具才符合资格（`wrap.ts` 中的映射表）。
 3. **可用性** — `PATH` 上找不到 `rtk` 二进制时，变换退化为**恒等**（此时部署行为与原始本地执行器完全一致）。这一关是*进程*属性、不是单次运行属性：任何运行都照常改写，Windows 受限运行也不例外 —— 唯一会失败的环境见 [Windows 受限运行](#windows-受限运行)。
 
@@ -93,6 +93,7 @@ rtk: Failed to run git status: Failed to execute command: 拒绝访问。 (os er
 
 - 想要 rtk 的省 token 效果，就走 `danger-full-access` 运行 —— 包括 harness 按次审批的一次性升级。已在运行中的 `dsh web` host 实测：带上该策略后 `git status` 解析为 `rtk git status`，返回 rtk 的压缩输出，并出现在 `rtk gain --history` 中。
 - 默认的 `workspace-write` profile 下，过滤类子命令会以上述报错失败，而不是被压缩。插件不会替你压掉它：响亮的报错好过静默的平台相关改写。
+- 管道会让这种失败更安静：`rtk git log --oneline | head -20` 的退出码来自 `head`，整条命令回 0、stdout 为空，只剩那句拒绝访问。非管道命令不受影响（见 [`docs/adr/0005`](docs/adr/0005-pipeline-exemption.md)）。
 - POSIX 主机不受影响：其沙箱后端对受限的孙子进程没有这一限制，任何模式都能路由。
 
 ### 版本说明
@@ -169,15 +170,20 @@ dsh web   # 重启以生效
 
 | 方言 | 取消资格的元字符 | 原因 |
 |---|---|---|
-| bash | `\|` `&` `;` `<` `>` `` ` `` `$` | 管道、命令列表、重定向、命令替换、变量 |
+| bash | `&` `;` `<` `>` `` ` `` `$` | 命令列表、重定向、命令替换、变量 |
+| 两方言 | `\|\|` | 条件列表：包装后左侧是另一个进程、退出码不同 |
 | pwsh | bash 集再加 `()` `@` `{}` `#` 与换行 | 表达式括号、splatting/数组 `@`、scriptblock、注释、多语句源码 |
+
+单独的 `|` 不取消资格。改写只给首个可执行文件加前缀，管道符及其后每一个片段都逐字节交给 shell：`git log -1 --stat \| head -20` 变成 `rtk git log -1 --stat \| head -20`。
+
+这些下游片段随后读到的是 rtk 的压缩输出，而非工具的原始输出。这正是变换的预期效果 —— `\| grep modified` 过滤的是压缩文本而非 git 文本。但有两类管道仍不包装。一类是喂给**字节级消费者**的管道：`xargs`、`tee`、`patch`、解释器（`sh`、`pwsh`、`node`、`python`……）、`Set-Content` / `Out-File`，以及 `git` 的 `apply` / `am` / `hash-object` / `checkout-index` —— 它们从流里取的是*操作对象*而非读文本，拿到有损输出就会对错的东西动手。另一类是写在命令里的重定向：`git log > out.txt` 绝不改写，因为重定向在判定时可见，而一个静默装着过滤文本的文件比错过一次优化更糟。详见 [`docs/adr/0005`](docs/adr/0005-pipeline-exemption.md)。
 
 pwsh 集是刻意取的超集：这些字符在 pwsh 里有解析含义，含其一即绝不包装 —— 包装会静默改变实际运行内容。该集同时也是库函数 `wrapWithRtk` 的默认值；经 bash 执行的调用方必须显式声明，才能拿到较小的那一套。
 
 | `command` | bash | pwsh |
 |---|---|---|
 | `git status` | `rtk git status` | `rtk git status` |
-| `git status \| grep x` | 透传 | 透传 |
+| `git status \| grep x` | `rtk git status \| grep x` | `rtk git status \| grep x` |
 | `git status # note` | `rtk git status # note` | 透传 |
 | `git log (dev)` | `rtk git log (dev)` | 透传 |
 
@@ -227,7 +233,7 @@ pwsh 集是刻意取的超集：这些字符在 pwsh 里有解析含义，含其
 
 符合 rtk 包装条件的命令集合由 **rtk 本身**定义 —— 权威且持续维护的列表见 [rtk 命令参考](https://github.com/rtk-ai/rtk#supported-ecosystems) / [`README.md`](https://github.com/rtk-ai/rtk/blob/develop/README.md#test-runners)。本插件镜像该列表；当 rtk 新增子命令时，升级 rtk（而非本插件）即可生效。
 
-复杂命令 —— 管道、`&&`/`;`、重定向、`$( )`、环境变量赋值 —— 无论白名单如何，始终以原生方式运行。
+复杂命令 —— `&&`/`;`、重定向、`$( )`、环境变量赋值 —— 无论白名单如何，始终以原生方式运行。管道（`|`）不属于这一类：仅其首个片段有资格，管道符之后的一切照原样运行。
 
 ## 从 0.1.x 升级
 

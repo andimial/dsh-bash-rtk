@@ -25,8 +25,8 @@ describe('RtkPwshExecutor', () => {
 
   it('leaves complex commands unchanged in resolve()', async () => {
     const { pwsh } = await setup()
-    const spec = pwsh.resolve({ command: 'git status | Select-String x' })
-    expect(spec.command).toBe('git status | Select-String x')
+    const spec = pwsh.resolve({ command: 'git status; echo done' })
+    expect(spec.command).toBe('git status; echo done')
   })
 
   it('leaves non-whitelisted commands unchanged in resolve()', async () => {

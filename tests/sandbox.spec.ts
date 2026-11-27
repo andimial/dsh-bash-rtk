@@ -39,8 +39,8 @@ describe('RtkSandboxBashExecutor', () => {
 
   it('leaves complex commands unchanged before confinement', async () => {
     const { bash, calls } = await setup({ mode: 'read-only' })
-    await run(bash, 'git status | grep x')
-    expect(calls[0]?.argv).toEqual(['bash', '-c', 'git status | grep x'])
+    await run(bash, 'git status; echo done')
+    expect(calls[0]?.argv).toEqual(['bash', '-c', 'git status; echo done'])
   })
 
   it('leaves non-whitelisted commands unchanged before confinement', async () => {

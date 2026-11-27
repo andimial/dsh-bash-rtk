@@ -15,5 +15,5 @@
 
 - 实现层不再有按运行决策的可用性关卡：`confinedWindowsRun()` 与其真值表用例删除，`src/rtk.ts` 只剩进程级 `probeRtk()`；`src/index.ts` / `src/pwsh.ts` 的 `resolve()` 无条件改写。
 - Windows 默认 profile 下，`git status` / `git log` / `git diff` 等过滤类命令会以 rtk 的访问拒绝失败（rtk 仅做转发的命令仍成功）；要真省 token 就走 `danger-full-access`（含一次性升级）。
-- 「包装绝不改变语义」在 0.2.1 修订为：**改写无条件、失败可见** —— 插件不因平台静默改变自己做什么；平台可用性写进文档，由用户决定用哪种模式。
+- 「包装绝不改变语义」在 0.2.1 修订为：**改写无条件、失败可见** —— 插件不因平台静默改变自己做什么；平台可用性写进文档，由用户决定用哪种模式。管道豁免（[ADR 0005](0005-pipeline-exemption.md)）缩窄了「失败可见」的范围：受限运行下 `rtk … | head` 的退出码来自最后一段，失败只剩 stderr 可见。
 - 上游若修好受限孙进程的管道 stdio（或 rtk 改为继承 stdio 生成子进程），删掉各处警示即可，代码无需再改。

@@ -25,8 +25,8 @@ describe('RtkBashExecutor', () => {
 
   it('leaves complex commands unchanged in resolve()', async () => {
     const { bash } = await setup()
-    const spec = bash.resolve({ command: 'git status | grep x' })
-    expect(spec.command).toBe('git status | grep x')
+    const spec = bash.resolve({ command: 'git status; echo done' })
+    expect(spec.command).toBe('git status; echo done')
   })
 
   it('leaves non-whitelisted commands unchanged in resolve()', async () => {
